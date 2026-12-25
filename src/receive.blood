@@ -174,8 +174,7 @@ priv fn fetch(
     if part.at > 0 { part.rewind(read_start(mut path.pipe, part.at)?)? }
     let streamed = try stream(mut path.pipe, offer, mut part)
     if streamed is .Err(s) {
-        // If they stopped on purpose, their reason is worth more than "connection lost".
-        if s.cause is .Network { let _ = m.hear(mut bond, std.sys.Clock.now() + 2 * SECOND)? }
+        if s.cause is .Network && m.last_word(mut bond) is .Some(theirs) { fail transfusion.stop(theirs.cause, theirs.message.clone()) }
         fail transfusion.stop(s.cause, s.message.clone())
     }
     let saved = if offer.folder { unpack(offer, target, part)? } else { keep_file(target, mut part)? }
