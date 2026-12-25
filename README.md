@@ -36,6 +36,18 @@ The other person doesn't need this program. It speaks the
 - It is tested on Linux x86-64 and on Apple Silicon Macs. It hasn't been tried anywhere else.
 - The window depends on Rune, which is young too. The version is pinned to one commit.
 
+## Install
+
+Download the archive for your computer from the
+[latest release](https://github.com/robzilla1738/blood-transfusion/releases/latest) and unpack it.
+
+- **Mac with Apple Silicon:** move *Blood Transfusion* to Applications. `transfuse` is the command; put
+  it anywhere on your `PATH`. Both are signed and notarized.
+- **Linux x86-64:** keep `blood-transfusion`, the window, in the same folder as `transfuse`, or have
+  `transfuse` on your `PATH`. The window needs `libxkbcommon` and `libwayland-client`, which desktops have.
+
+`SHA256SUMS.txt` has the checksums. For anything else, build it yourself.
+
 ## Build
 
 Install Blood 0.0.19 (it needs Clang 16 or later), then:
