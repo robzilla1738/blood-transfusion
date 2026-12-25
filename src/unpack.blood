@@ -22,7 +22,7 @@ priv struct Item {
 pub struct Unpacked { pub files: u64, pub bytes: u64 }
 
 /// Unpacks the `size`-byte archive `fd` into the existing empty folder `into`, refusing one that
-/// holds more than `limit` bytes.
+/// holds more than `limit` bytes. All of it is on the disk afterwards, and survives a power cut.
 pub fn unpack(fd: std.os.Fd, size: u64, into: str, limit: u64) -> Unpacked needs { std.sys.Fs } fails { transfusion.Stop } {
     let items = read_list(fd, size)?
     let total: u64 = 0
@@ -32,19 +32,21 @@ pub fn unpack(fd: std.os.Fd, size: u64, into: str, limit: u64) -> Unpacked needs
     }
     let done = Unpacked { files: 0, bytes: total }
     let made: std.Set<str> = std.Set.new()
+    made.insert(into.clone())
     for item in items {
         let path = place(into, item.name)?
         if item.name.ends_with("/") {
-            make_folder(path)?
+            make_folder(path, mut made)?
             continue
         }
-        let parent: str = path[0..std.bytes.rfind_byte(path, '/') ?? 0].clone()
-        if !made.contains(parent) {
-            make_folder(parent)?
-            made.insert(parent)
-        }
+        make_folder(path[0..std.bytes.rfind_byte(path, '/') ?? 0], mut made)?
         extract(fd, size, item, path)?
         done.files += 1
+    }
+    for folder in made.items_view() {
+        try { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(folder))? } catch {
+            e => fail transfusion.file_stop("Cannot write ${transfusion.text.shown(folder)}", e),
+        }
     }
     done
 }
@@ -65,9 +67,16 @@ priv fn place(into: str, name: str) -> str fails { transfusion.Stop } {
     out
 }
 
-priv fn make_folder(path: str) needs { std.sys.Fs } fails { transfusion.Stop } {
+/// Makes the folder `path`, and those it is in, unless they are in `made`.
+priv fn make_folder(path: str, mut made: std.Set<str>) needs { std.sys.Fs } fails { transfusion.Stop } {
+    if made.contains(path) { return }
     try { std.sys.Fs.make_dir_all(path)? } catch {
         e => fail transfusion.file_stop("Cannot create ${transfusion.text.shown(path)}", e),
+    }
+    let end = path.len()
+    while !made.contains_str(path[0..end]) {
+        made.insert_str_view(path[0..end])
+        end = std.bytes.rfind_byte(path[0..end], '/') ?? 0
     }
 }
 
@@ -181,6 +190,7 @@ priv fn extract(fd: std.os.Fd, size: u64, item: Item, path: str) needs { std.sys
             // Execute bits survive; write access for others and set-user-id do not.
             let mode = if item.mode & 0o777 == 0 { 0o644u32 } else { (item.mode & 0o755) | 0o600 }
             try { std.sys.set_file_mode(out, mode)? } catch { std.sys.IoError { .. } => () }
+            try { std.sys.Fs.sync(out, .Ordered)? } catch { e => fail transfusion.file_stop(what, e) }
         },
     }
     if item.modified is .Some(seconds) {
