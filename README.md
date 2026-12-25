@@ -41,10 +41,11 @@ The other person doesn't need this program. It speaks the
 Download the archive for your computer from the
 [latest release](https://github.com/robzilla1738/blood-transfusion/releases/latest) and unpack it.
 
-- **Mac with Apple Silicon:** move *Blood Transfusion* to Applications. `transfuse` is the command; put
-  it anywhere on your `PATH`. Both are signed and notarized.
-- **Linux x86-64:** keep `blood-transfusion`, the window, in the same folder as `transfuse`, or have
-  `transfuse` on your `PATH`. The window needs `libxkbcommon` and `libwayland-client`, which desktops have.
+- **Mac with Apple Silicon, macOS 15 or later:** move *Blood Transfusion* to Applications. `transfuse`
+  is the command; put it anywhere on your `PATH`. Both are signed and notarized.
+- **Linux x86-64, Ubuntu 24.04 or as recent:** keep `blood-transfusion`, the window, in the same folder
+  as `transfuse`, or have `transfuse` on your `PATH`. The window needs `libxkbcommon` and
+  `libwayland-client`, which desktops have.
 
 `SHA256SUMS.txt` has the checksums. For anything else, build it yourself.
 
