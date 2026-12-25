@@ -84,6 +84,15 @@ pub fn Mailbox.hear(mut m: Mailbox, mut b: Bond, deadline: u64) -> Option<str> n
     .Some(text)
 }
 
+/// Why the other side stopped, if it did so on purpose and says so within two seconds. That is worth
+/// more to the user than "connection lost".
+pub fn Mailbox.last_word(mut m: Mailbox, mut b: Bond) -> Option<transfusion.Stop> needs { transfusion.Online } {
+    m.finish_within(2 * SECOND)
+    let heard = try m.hear(mut b, m.until)
+    if heard is .Err(s) && s.cause is .Declined | .Peer { return .Some(transfusion.stop(s.cause, s.message.clone())) }
+    .None
+}
+
 pub fn unreadable() -> transfusion.Stop { transfusion.stop(.Peer, "The other side sent something this version does not understand.") }
 
 /// A short fingerprint of the key. If two people read the same one to each other, nobody is between

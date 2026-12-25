@@ -142,7 +142,7 @@ priv fn accept(
     // Without resuming on the other end, a partial file is only litter. So is a whole one that is
     // unusable: there is nothing left to continue, and the same bytes would fail again.
     let unusable = if result is .Err(s) { s.cause is .Peer && part.at == offer.len } else { false }
-    let keep = result is .Err(_) && bond.resumes && part.at > 0 && !unusable
+    let keep = result is .Err(_) && bond.resumes && part.at > 0 && !unusable && !part.moved
     if result is .Err(s) {
         let at = part.at
         Part.close(move part, keep)
@@ -174,16 +174,16 @@ priv fn fetch(
     if part.at > 0 { part.rewind(read_start(mut path.pipe, part.at)?)? }
     let streamed = try stream(mut path.pipe, offer, mut part)
     if streamed is .Err(s) {
-        // If they stopped on purpose, their reason is worth more than "connection lost".
-        if s.cause is .Network { let _ = m.hear(mut bond, std.sys.Clock.now() + 2 * SECOND)? }
+        if s.cause is .Network && m.last_word(mut bond) is .Some(theirs) { fail transfusion.stop(theirs.cause, theirs.message.clone()) }
         fail transfusion.stop(s.cause, s.message.clone())
     }
     let saved = if offer.folder { unpack(offer, target, part)? } else { keep_file(target, mut part)? }
-    path.pipe.send("{\"ack\":\"ok\",\"sha256\":\"${part.digest()}\"}")?
+    let told = try path.pipe.send("{\"ack\":\"ok\",\"sha256\":\"${part.digest()}\"}")
     transfusion.ui.tell(
         "Saved ${transfusion.ui.bold(transfusion.text.shown(saved))}. The checksum matches what was sent.", "saved",
         "\"path\":${std.json.encode(saved)}",
     )
+    if told is .Err(_) { transfusion.ui.say("The connection was lost before the sender could be told, so it may say that this failed.") }
 }
 
 /// Where the sender decided to start: at our offset, or at zero if what we have does not match.
@@ -254,7 +254,17 @@ priv fn keep_file(target: Target, mut part: Part) -> str needs { std.sys.Fs } fa
             }
         }
         part.moved = true
+        settle(to)?
         return to
+    }
+}
+
+/// Flushes the folder that holds `saved`, so that its new name survives a power cut.
+priv fn settle(saved: str) needs { std.sys.Fs } fails { transfusion.Stop } {
+    try { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(std.path.parent_view(saved) ?? ""))? } catch {
+        // A folder can be open for saving but not for reading, and then it cannot be flushed.
+        std.sys.IoError { kind: .Denied, .. } => (),
+        e => fail transfusion.file_stop("${transfusion.text.shown(saved)} is there, but may not survive a power cut", e),
     }
 }
 
@@ -269,11 +279,13 @@ priv fn unpack(offer: Offer, target: Target, part: Part) -> str
     errdefer { let _ = try std.sys.Fs.remove_tree(work) }
     transfusion.unpack.unpack(part.fd, offer.len, work, offer.bytes)?
     let to = free_name(target)?
-    try {
-        std.sys.Fs.rename(work, to)?
-        let made = std.sys.Fs.open(to, .Read)?
+    // Not every disk has permissions. Where it does, the folder is private until this.
+    let _: Option<()> = try {
+        let made = std.sys.Fs.open(work, .Read)?
         defer std.sys.close_quiet(move made)
         std.sys.set_file_mode(made, 0o755)?
-    } catch { e => fail transfusion.file_stop("Cannot save ${transfusion.text.shown(to)}", e) }
+    }
+    try { std.sys.Fs.rename(work, to)? } catch { e => fail transfusion.file_stop("Cannot save ${transfusion.text.shown(to)}", e) }
+    settle(to)?
     "$to/"
 }

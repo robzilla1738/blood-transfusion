@@ -1,8 +1,6 @@
 /// Reaching the mailbox server through an HTTP proxy, for networks that only let the web out.
 namespace transfusion.proxy
 
-priv const CONNECT_NS: u64 = 20_000_000_000
-
 /// The proxy the environment names for secure connections, unless `host` is exempt.
 pub fn for_host(host: str) -> Option<str> needs { std.sys.Env } {
     let exempt = std.sys.Env.var("NO_PROXY") ?? (std.sys.Env.var("no_proxy") ?? "")
@@ -17,11 +15,10 @@ pub fn for_host(host: str) -> Option<str> needs { std.sys.Env } {
     if found.is_empty() { .None } else { .Some(found) }
 }
 
-/// Opens `wss://` address `url` through `proxy`.
-pub fn connect(url: str, proxy: str) -> http.WsConn needs { transfusion.Online } fails { transfusion.mailbox.Dropped } {
+/// Opens `wss://` address `url` through `proxy`, by `deadline`.
+pub fn connect(url: str, proxy: str, deadline: u64) -> http.WsConn needs { transfusion.Online } fails { transfusion.mailbox.Dropped } {
     let target = try { http.ws_parse_url(url)? } catch { _ => fail dropped("that is not a WebSocket address") }
     let via = try { http.parse_url(proxy)? } catch { _ => fail dropped("the proxy address in HTTPS_PROXY is not a URL") }
-    let deadline = std.sys.Clock.now() + CONNECT_NS
     let via_port = if via.port == 0 { http.default_port(via.scheme) } else { via.port }
     let fd = transfusion.dial.first(via.host, via_port, deadline) ?? fail dropped("the proxy at ${via.host} is not answering")
     let port = if target.port == 0 { 443 } else { target.port }

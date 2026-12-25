@@ -37,6 +37,7 @@ pub fn all() -> Vec<Case> {
         Case { name: "waiting for a sender" },
         Case { name: "no server" },
         Case { name: "the server restarts" },
+        Case { name: "the server hangs up on everyone" },
         Case { name: "talking to a program" },
         Case { name: "a program says no" },
         Case { name: "a program goes away" },
@@ -58,7 +59,9 @@ pub fn all() -> Vec<Case> {
         Case { name: "resume after the sender is killed", heavy: true },
         Case { name: "resume with a damaged part starts over", heavy: true },
         Case { name: "resume a folder", heavy: true },
+        Case { name: "the network goes away", heavy: true },
         Case { name: "the file shrinks while it is sent", heavy: true },
+        Case { name: "the file shrinks after the server restarted", heavy: true },
         Case { name: "past four gigabytes", heavy: true },
     ]
 }
@@ -93,6 +96,7 @@ pub fn perform(name: str, mut w: World) needs { Everything } fails { Wrong } {
         "waiting for a sender" => alone(mut w)?,
         "no server" => no_server(mut w)?,
         "the server restarts" => server_restarts(mut w)?,
+        "the server hangs up on everyone" => server_hangs_up(mut w)?,
         "talking to a program" => program(mut w)?,
         "a program goes away" => program_leaves(mut w)?,
         "a program says no" => program_declines(mut w)?,
@@ -114,7 +118,9 @@ pub fn perform(name: str, mut w: World) needs { Everything } fails { Wrong } {
         "resume after the sender is killed" => resume_sender(mut w)?,
         "resume with a damaged part starts over" => resume_damaged(mut w)?,
         "resume a folder" => resume_folder(mut w)?,
-        "the file shrinks while it is sent" => shrinks(mut w)?,
+        "the network goes away" => network_gone(mut w)?,
+        "the file shrinks while it is sent" => shrinks(mut w, false)?,
+        "the file shrinks after the server restarted" => shrinks(mut w, true)?,
         "past four gigabytes" => huge(mut w)?,
         _ => fail Wrong { why: "there is no such test" },
     }
@@ -333,6 +339,37 @@ priv fn server_restarts(mut w: World) needs { Everything } fails { Wrong } {
     w.same("f")?
 }
 
+/// A server in trouble may take connections only to drop them. Coming back at once would add to that.
+priv fn server_hangs_up(mut w: World) needs { Everything } fails { Wrong } {
+    w.noise("f", 1000)?
+    w.stop_servers()
+    let visits: u64 = 0
+    try {
+        let door = std.sys.Net.listen(std.sys.SocketAddr.localhost(w.mail_port), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move door)
+        let poll = std.sys.Poll.open()?
+        defer transfusion.close_poll(mut poll)
+        std.sys.Poll.register_fd(mut poll, door.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+        let _ = w.sender(false, ["f"])?
+        let events: Vec<std.sys.PollEvent> = []
+        let deadline = std.sys.Clock.now() + 8000 * MS
+        while std.sys.Clock.now() < deadline {
+            if std.sys.Poll.wait(mut poll, mut events, .Some(500 * MS))? == 0 { continue }
+            let fd = std.sys.Net.accept(door)?
+            defer std.sys.Net.close_quiet(move fd)
+            visits += 1
+            let hello = std.bytes.Bytes.new()
+            while !std.bytes.ends_with(hello, b"\r\n\r\n") && std.sys.Net.recv_upto(fd, mut hello, READ)? > 0 { }
+            std.sys.Net.send(fd, upgrade(std.text.from_utf8_lossy(hello)))?
+            std.sys.Net.send(fd, http.ws_encode_frame(true, 1, WELCOME, .None))?
+        }
+    } catch {
+        std.sys.IoError { kind, path } => fail broken(std.sys.IoError { kind, path }, "playing a server in trouble"),
+        e => fail e,
+    }
+    expect(visits > 2 && visits < 7, "growing pauses, not $visits connections in 8 seconds")?
+}
+
 // The interface the desktop app uses
 
 priv fn answered(mut w: World, answer: str) -> (Ran, Ran) needs { Everything } fails { Wrong } {
@@ -528,12 +565,32 @@ priv fn resume_folder(mut w: World) needs { Everything } fails { Wrong } {
     expect(w.names("to")? == ["f"] && w.tree("to/f")? == w.tree("f")?, "the same folder")?
 }
 
-priv fn shrinks(mut w: World) needs { Everything } fails { Wrong } {
+/// The other computer and the mailbox server disappear together.
+priv fn network_gone(mut w: World) needs { Everything } fails { Wrong } {
     w.folder("from")?
     w.noise("from/f", 400_000_000)?
     let s = w.sender(false, ["from/f"])?
     let r = w.receiver(false, ["-y"], CODE)?
     w.wait_for_part("f", 5_000_000)?
+    w.stop_servers()
+    w.kill(r)
+    let start = std.sys.Clock.now()
+    let s_end = w.end(s)?
+    expect(s_end.code == 3 && std.sys.Clock.now() - start < 15_000 * MS, "the sender to stop soon")?
+    expect(s_end.err.contains("other computer was lost") && s_end.err.contains("Send it again"), "advice on how to go on")?
+}
+
+/// The mailbox connection may have died long before the transfer does; the reason still gets through.
+priv fn shrinks(mut w: World, restart: bool) needs { Everything } fails { Wrong } {
+    w.folder("from")?
+    w.noise("from/f", 400_000_000)?
+    let s = w.sender(false, ["from/f"])?
+    let r = w.receiver(false, ["-y"], CODE)?
+    w.wait_for_part("f", 5_000_000)?
+    if restart {
+        w.stop_servers()
+        w.start_servers()?
+    }
     try {
         let fd = std.sys.Fs.open("${w.dir}/from/f", .ReadWriteCreateNoFollow)?
         defer std.sys.close_quiet(move fd)

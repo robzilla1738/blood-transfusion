@@ -7,7 +7,8 @@ pub fn wind_up(move m: transfusion.mailbox.Mailbox, bond: transfusion.mailbox.Bo
     needs { Online } fails { Stop } {
     match result {
         .Ok(_) => {
-            let _ = try m.flush(std.sys.Clock.now() + 5_000_000_000)
+            m.finish_within(5_000_000_000)
+            let _ = try m.flush()
             transfusion.mailbox.Mailbox.close(move m, "happy")
         },
         .Err(s) => {
@@ -19,9 +20,10 @@ pub fn wind_up(move m: transfusion.mailbox.Mailbox, bond: transfusion.mailbox.Bo
                     _ => first_line(s.message),
                 }
                 let last = bond.clone()
+                m.finish_within(3_000_000_000)
                 let _ = try {
                     m.say(mut last, "{\"error\":${std.json.encode(why)}}")?
-                    m.flush(std.sys.Clock.now() + 3_000_000_000)?
+                    m.flush()?
                 }
             }
             transfusion.mailbox.Mailbox.close(move m, if s.cause is .WrongCode { "scary" } else { "errory" })

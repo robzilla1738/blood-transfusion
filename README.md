@@ -137,6 +137,8 @@ use `--mailbox` and `--relay`. Both sides need the same mailbox.
   program and with `wormhole` alike. For large files, use the same network or your own relay.
 - `HTTPS_PROXY` is used to reach the mailbox only. Behind a proxy that blocks other connections, text
   works and files don't.
+- On a disk without hard links, such as a FAT memory stick, a file that another program saves under the
+  same name at the very moment a transfer finishes can still be replaced.
 - Folders are sent uncompressed. While one is unpacked, the receiver needs twice its size on disk.
 - Links to files are sent as the files. Links to folders, sockets and names that aren't UTF-8 are
   skipped, and listed.

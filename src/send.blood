@@ -176,8 +176,7 @@ priv fn ship(
     path.announce()
     let sent = try pump(mut path.pipe, mut source, total, resume)
     if sent is .Err(s) {
-        // If they stopped on purpose, their reason is worth more than "connection lost".
-        let _ = m.hear(mut bond, std.sys.Clock.now() + 2_000_000_000)?
+        if m.last_word(mut bond) is .Some(theirs) { fail transfusion.stop(theirs.cause, theirs.message.clone()) }
         let again = if bond.resumes && s.cause is .Network { "\nSend it again, and they can receive in the same folder to continue from where it stopped." } else { "" }
         fail transfusion.stop(s.cause, "${s.message}$again")
     }
