@@ -1,5 +1,7 @@
 # Blood Transfusion
 
+[![BloodPkg](https://bloodpkg.org/badge/robzilla1738/blood-transfusion.svg)](https://bloodpkg.org/pkg/robzilla1738/blood-transfusion/)
+
 [![CI](https://github.com/robzilla1738/blood-transfusion/actions/workflows/ci.yml/badge.svg)](https://github.com/robzilla1738/blood-transfusion/actions/workflows/ci.yml)
 
 Send files from one computer to another with a short code. The transfer, its encryption and the
