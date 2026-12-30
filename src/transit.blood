@@ -63,12 +63,14 @@ priv fn push_hint(mut out: str, h: Hint) {
 /// Reads the other side's `transit` message body. Kinds of hint this does not know are skipped.
 pub fn read_hints(transit: std.json.Cursor) -> Hints fails { std.json.Bad } {
     let out = Hints { direct: [], relays: [] }
-    if transit.opt_field("hints-v1")? is .Some(list) {
+    if transit.opt_field("hints-v1")? is .Some(field) {
+        let list = field
         while list.next_elem()? is .Some(h) {
             let kind = h.str_or("type", "")?
             if kind == "direct-tcp-v1" {
                 if read_hint(h)? is .Some(hint) && out.direct.len() < MAX_HINTS { out.direct.push(hint) }
-            } else if kind == "relay-v1" && h.opt_field("hints")? is .Some(inner) {
+            } else if kind == "relay-v1" && h.opt_field("hints")? is .Some(found) {
+                let inner = found
                 while inner.next_elem()? is .Some(r) {
                     if read_hint(r)? is .Some(hint) && out.relays.len() < 4 { out.relays.push(hint) }
                 }
